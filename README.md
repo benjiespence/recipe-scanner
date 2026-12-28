@@ -7,10 +7,11 @@ I built it to digitize handwritten and printed recipes into my family cookbook's
 ## What it does
 
 1. **Capture.** Take photos with the phone's camera (a live camera view, since file-picker `capture` is ignored in sandboxed frames) or choose existing pictures. Multi-page recipes are supported.
-2. **Read.** Claude vision reads the photos and returns the recipe as structured JSON: title, yield, note, ingredients, tools, and steps.
-3. **Review.** Every field is editable before saving, so a misread line is easy to fix. An ingredient line ending in ":" becomes a subheading.
-4. **Build.** The app fills a Word template in the browser (JSZip and DOM edits on `word/document.xml`), splitting ingredients into two columns and numbering steps with hanging indents.
-5. **Save.** It lists the cookbook's section folders from Google Drive, sets the page footer from the chosen section, and saves the `.docx` there through a Google Drive MCP connector.
+2. **Crop.** Each photo has a Crop button that opens a full-screen, touch-friendly cropper, so text that isn't part of the recipe never reaches Claude. The original is kept, so a photo can be re-cropped.
+3. **Read.** Claude vision reads the photos and returns the recipe as structured JSON: title, yield, note, ingredients, tools, and steps.
+4. **Review.** Every field is editable before saving, so a misread line is easy to fix. An ingredient line ending in ":" becomes a subheading.
+5. **Build.** The app fills a Word template in the browser (JSZip and DOM edits on `word/document.xml`), splitting ingredients into two columns and numbering steps with hanging indents.
+6. **Save.** It lists the cookbook's section folders from Google Drive, sets the page footer from the chosen section, and saves the `.docx` there through a Google Drive MCP connector.
 
 ## What it demonstrates
 
@@ -37,6 +38,7 @@ The app runs as a Claude artifact. It calls Claude through the claude.ai artifac
 | `builder.js` | Fills the Word template from a recipe object and returns the `.docx` |
 | `template.js` | The cookbook Word template, embedded as base64 (placeholder text only) |
 | `camera.js` | Live camera capture with `getUserMedia` |
+| `crop.js` | Full-screen photo cropper with corner and edge handles (pointer events) |
 | `config.example.js` | Sample settings for your Drive folders |
 
 ## Built with

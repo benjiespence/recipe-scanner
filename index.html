@@ -28,6 +28,8 @@ button:focus-visible,.pick:focus-within,input:focus-visible,textarea:focus-visib
 .thumbs figure{margin:0;position:relative;aspect-ratio:3/4;border-radius:8px;overflow:hidden;background:var(--soft);border:1px solid var(--line)}
 .thumbs img{width:100%;height:100%;object-fit:cover;display:block}
 .thumbs button{position:absolute;top:4px;right:4px;min-height:32px;width:32px;padding:0;border-radius:50%;font-size:18px}
+.thumbs button.crop{top:auto;right:auto;bottom:4px;left:4px;width:auto;border-radius:16px;padding:0 12px;font-size:14px}
+.thumbs figure.cut::after{content:"Cropped";position:absolute;top:6px;left:6px;background:var(--ink);color:var(--bg);font:600 11px/1 system-ui,sans-serif;padding:4px 6px;border-radius:10px}
 label{display:block;font-weight:600;margin:14px 0 6px}
 label small{font-weight:400;color:var(--mute)}
 input[type=text],textarea,select{width:100%;font:16px/1.45 system-ui,sans-serif;padding:10px 12px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
@@ -55,7 +57,7 @@ textarea{resize:vertical}
     </div>
     <div class="thumbs" id="thumbs"></div>
     <div class="row" style="margin-top:14px"><button class="go" id="read" disabled>Read recipe</button></div>
-    <p class="status" id="st1">A recipe that runs over several pages can take several photos.</p>
+    <p class="status" id="st1">A recipe that runs over several pages can take several photos. Tap Crop on a photo to leave out text that isn’t part of the recipe.</p>
   </section>
 
   <section id="s2" class="hide">
@@ -86,6 +88,7 @@ textarea{resize:vertical}
 <script src="template.js"></script>
 <script src="builder.js"></script>
 <script src="camera.js"></script>
+<script src="crop.js"></script>
 <script>
 {
   const CFG = window.SCANNER_CONFIG || {};
@@ -94,7 +97,7 @@ textarea{resize:vertical}
   const DRIVE = 'Google Drive';
   const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
   const $ = id => document.getElementById(id);
-  let photos = [];          // {blob,url}
+  let photos = [];          // {blob,url,orig,rect}: orig is the uncropped photo, rect the crop
   let folder = null;        // {id,title}
 
   const say = (id, text, bad) => { const s = $(id); s.textContent = text; s.classList.toggle('bad', !!bad); };
@@ -114,9 +117,25 @@ textarea{resize:vertical}
       const f = document.createElement('figure'), im = document.createElement('img'), x = document.createElement('button');
       im.src = p.url; im.alt = 'Recipe photo ' + (i + 1); x.textContent = '×'; x.setAttribute('aria-label', 'Remove photo ' + (i + 1));
       x.onclick = () => { URL.revokeObjectURL(p.url); photos.splice(i, 1); drawThumbs(); };
-      f.append(im, x); box.append(f);
+      const c = document.createElement('button'); c.type = 'button'; c.className = 'crop'; c.textContent = 'Crop';
+      c.setAttribute('aria-label', 'Crop photo ' + (i + 1)); c.onclick = () => cropPhoto(i);
+      if (p.rect) f.classList.add('cut');
+      f.append(im, x, c); box.append(f);
     });
     $('read').disabled = !photos.length;
+  }
+  async function cropPhoto(i) {
+    const p = photos[i]; if (!p || !window.openCropper) return;
+    let res;
+    try { res = await openCropper(p.orig || p.blob, p.rect); }
+    catch (e) { say('st1', 'That photo couldn’t be opened for cropping.', true); return; }
+    if (!res) return;
+    if (!p.orig) p.orig = p.blob;
+    URL.revokeObjectURL(p.url);
+    p.blob = res.blob; p.url = URL.createObjectURL(res.blob);
+    const whole = res.blob === p.orig; p.rect = whole ? null : res.rect;
+    drawThumbs();
+    say('st1', whole ? 'Photo ' + (i + 1) + ' uses the whole picture.' : 'Photo ' + (i + 1) + ' cropped. Claude will read only the part you kept.');
   }
   async function addFiles(list) {
     for (const f of list) { const b = await shrink(f); photos.push({ blob: b, url: URL.createObjectURL(b) }); }
@@ -251,7 +270,7 @@ Return JSON only, with these keys:
     ['title', 'yields', 'note', 'ings', 'tools', 'steps', 'fname'].forEach(id => { $(id).value = ''; });
     delete $('fname').dataset.edited;
     $('s2').classList.add('hide'); $('s3').classList.add('hide');
-    say('st1', 'A recipe that runs over several pages can take several photos.'); say('st3', folder ? 'Saving to “' + folder.title + '”.' : 'Pick a folder first.');
+    say('st1', 'A recipe that runs over several pages can take several photos. Tap Crop on a photo to leave out text that isn’t part of the recipe.'); say('st3', folder ? 'Saving to “' + folder.title + '”.' : 'Pick a folder first.');
     $('save').disabled = !folder; scrollTo({ top: 0 });
   };
 }
