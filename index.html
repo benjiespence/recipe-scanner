@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recipe scanner</title>
+<meta name="claude:search" content="A phone-friendly recipe scanner. Take a photo or pick a picture of a recipe, let Claude read it, check and fix the text, then save it to Google Drive as a Word document laid out like a family cookbook page. Like a recipe OCR or recipe card digitizer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Libre+Baskerville:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#141414);--ink:light-dark(#141414,#f2f2f2);--soft:light-dark(#f3f1ec,#202020);--line:light-dark(#d9d6cf,#3a3a3a);--mute:light-dark(#5c5c5c,#b0b0b0);--acc:light-dark(#24553a,#7cc49a);--accInk:light-dark(#ffffff,#0f2418);--bad:light-dark(#a3261b,#ff8a7d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+main{max-width:760px;margin:0 auto;padding:20px 16px 64px}
+h1{font:700 34px/1.05 "Libre Baskerville",Georgia,serif;margin:8px 0 6px}
+.lede{color:var(--mute);margin:0 0 20px}
+section{border-top:1px solid var(--line);padding:18px 0}
+h2{font:700 19px/1.2 "Libre Baskerville",Georgia,serif;margin:0 0 12px;display:flex;gap:10px;align-items:baseline}
+h2 b{font:600 14px/1 system-ui,sans-serif;background:var(--ink);color:var(--bg);border-radius:50%;width:26px;height:26px;display:inline-grid;place-items:center;flex:none}
+.row{display:flex;flex-wrap:wrap;gap:10px}
+button,.pick{font:600 16px/1 system-ui,sans-serif;min-height:46px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:var(--soft);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+button.go{background:var(--acc);color:var(--accInk);border-color:var(--acc)}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,.pick:focus-within,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.pick input{position:absolute;width:1px;height:1px;opacity:0}
+.thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:10px;margin-top:14px}
+.thumbs figure{margin:0;position:relative;aspect-ratio:3/4;border-radius:8px;overflow:hidden;background:var(--soft);border:1px solid var(--line)}
+.thumbs img{width:100%;height:100%;object-fit:cover;display:block}
+.thumbs button{position:absolute;top:4px;right:4px;min-height:32px;width:32px;padding:0;border-radius:50%;font-size:18px}
+label{display:block;font-weight:600;margin:14px 0 6px}
+label small{font-weight:400;color:var(--mute)}
+input[type=text],textarea,select{width:100%;font:16px/1.45 system-ui,sans-serif;padding:10px 12px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+textarea{resize:vertical}
+.status{margin:12px 0 0;min-height:1.5em;color:var(--mute)}
+.status.bad{color:var(--bad)}
+.status a{color:var(--acc);font-weight:600}
+.hide{display:none}
+.folders{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.folders button{min-height:40px;font-weight:500;font-size:15px;padding:0 12px}
+.folders button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+  <h1>Recipe scanner</h1>
+  <p class="lede">Photograph a recipe, check what Claude read, and save it to Drive as a cookbook page.</p>
+
+  <section id="s1">
+    <h2><b>1</b>Add the recipe</h2>
+    <div class="row">
+      <button id="cam" type="button">Take a photo</button>
+      <label class="pick" style="margin:0">Choose photos<input id="lib" type="file" accept="image/*" multiple></label>
+    </div>
+    <div class="thumbs" id="thumbs"></div>
+    <div class="row" style="margin-top:14px"><button class="go" id="read" disabled>Read recipe</button></div>
+    <p class="status" id="st1">A recipe that runs over several pages can take several photos.</p>
+  </section>
+
+  <section id="s2" class="hide">
+    <h2><b>2</b>Check the recipe</h2>
+    <label for="title">Title</label><input type="text" id="title">
+    <label for="yields">Yields <small>shown as “(Yields …)”</small></label><input type="text" id="yields">
+    <label for="note">Note <small>source, serving ideas</small></label><textarea id="note" rows="2"></textarea>
+    <label for="ings">Ingredients <small>one per line; end a line with a colon to make it a subheading</small></label><textarea id="ings" rows="10"></textarea>
+    <label for="tools">Tools <small>one per line</small></label><textarea id="tools" rows="3"></textarea>
+    <label for="steps">Instructions <small>one step per line</small></label><textarea id="steps" rows="10"></textarea>
+  </section>
+
+  <section id="s3" class="hide">
+    <h2><b>3</b>Save to Drive</h2>
+    <div class="row"><button id="loadF">Show my cookbook folders</button></div>
+    <div class="folders" id="folders"></div>
+    <label for="fq">Or find another folder</label>
+    <div class="row"><input type="text" id="fq" placeholder="Folder name" style="flex:1 1 200px"><button id="find">Find</button></div>
+    <label for="footer">Footer section name</label><input type="text" id="footer">
+    <label for="fname">File name</label><input type="text" id="fname">
+    <div class="row" style="margin-top:16px"><button class="go" id="save" disabled>Save to Drive</button><button id="again">Start a new recipe</button></div>
+    <p class="status" id="st3">Pick a folder first.</p>
+  </section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="config.js"></script>
+<script src="template.js"></script>
+<script src="builder.js"></script>
+<script src="camera.js"></script>
+<script>
+{
+  const CFG = window.SCANNER_CONFIG || {};
+  const COOKBOOK = CFG.cookbookFolderId || '';
+  const RECIPES = CFG.extraFolder || null;
+  const DRIVE = 'Google Drive';
+  const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  const $ = id => document.getElementById(id);
+  let photos = [];          // {blob,url}
+  let folder = null;        // {id,title}
+
+  const say = (id, text, bad) => { const s = $(id); s.textContent = text; s.classList.toggle('bad', !!bad); };
+
+  // ---------- photos ----------
+  async function shrink(file) {
+    const img = await createImageBitmap(file).catch(() => null);
+    if (!img) return file;
+    const k = Math.min(1, 1800 / Math.max(img.width, img.height));
+    const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    return new Promise(r => c.toBlob(b => r(b || file), 'image/jpeg', 0.85));
+  }
+  function drawThumbs() {
+    const box = $('thumbs'); box.textContent = '';
+    photos.forEach((p, i) => {
+      const f = document.createElement('figure'), im = document.createElement('img'), x = document.createElement('button');
+      im.src = p.url; im.alt = 'Recipe photo ' + (i + 1); x.textContent = '×'; x.setAttribute('aria-label', 'Remove photo ' + (i + 1));
+      x.onclick = () => { URL.revokeObjectURL(p.url); photos.splice(i, 1); drawThumbs(); };
+      f.append(im, x); box.append(f);
+    });
+    $('read').disabled = !photos.length;
+  }
+  async function addFiles(list) {
+    for (const f of list) { const b = await shrink(f); photos.push({ blob: b, url: URL.createObjectURL(b) }); }
+    drawThumbs();
+  }
+  async function addBlobs(blobs) { blobs.forEach(b => photos.push({ blob: b, url: URL.createObjectURL(b) })); drawThumbs(); }
+  $('cam').onclick = async () => {
+    try { const shots = await openCamera({ multi: true }); if (shots.length) { addBlobs(shots); say('st1', shots.length + (shots.length === 1 ? ' photo' : ' photos') + ' added.'); } }
+    catch (e) {
+      say('st1', 'The live camera can’t open in this view (the Claude app blocks it). Open this page in your phone’s web browser to use it. For now, pick a photo, or choose Camera in the picker if your phone offers it.', true);
+      $('lib').click();
+    }
+  };
+  $('lib').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
+
+  // ---------- reading ----------
+  const PROMPT = `You are transcribing a recipe from the attached photo(s) into a family cookbook format.
+Read every photo; together they hold one recipe. Copy quantities, temperatures and times exactly. Never invent or guess ingredients or amounts; if something is unreadable, write [unclear].
+Return JSON only, with these keys:
+- "title": the recipe name in Title Case.
+- "yields": servings or amount, e.g. "4-6 servings" or "2 loaves"; "" if not given.
+- "note": one or two short sentences of source or serving notes found on the recipe (e.g. "Taken from Grandma's card."); "" if none.
+- "ingredients": array of strings, one ingredient per string, written like "2 tbsp. unsalted butter", "1/3 c. honey", "6 cooking apples (e.g. Fuji, McIntosh)". Use these abbreviations: tsp., tbsp., c., oz., lb., qt., pt., pkg. Metric stays metric ("2g", "475 ml"). If the recipe groups ingredients (e.g. "For the crust"), put a string for the group name ending in a colon, like "Crust:", before its items.
+- "tools": array of equipment named in the recipe or plainly required by its steps (e.g. "9x13 baking dish", "Oven safe sauté pan"); [] if none.
+- "steps": array of instructions, one short action per string, imperative voice, no numbers. Split long paragraphs into separate steps. Write temperatures like "425° F".`;
+
+  $('read').onclick = async () => {
+    const sample = await claude.use('sample');
+    if (!sample) { say('st1', 'Reading photos needs Claude, which this view can’t reach. Open the page in claude.ai.', true); return; }
+    const lim = await sample.limits().catch(() => ({}));
+    if (!lim.images) { say('st1', 'This view can’t send photos to Claude. Open the page in claude.ai.', true); return; }
+    $('read').disabled = true; say('st1', 'Reading the recipe… this takes about half a minute.');
+    try {
+      const r = await sample.json(PROMPT, { images: photos.map(p => p.blob), modelTier: 'default' });
+      fill(r || {});
+      say('st1', 'Done. Check the text below, then save.');
+      $('s2').classList.remove('hide'); $('s3').classList.remove('hide');
+      $('s2').scrollIntoView({ behavior: 'smooth' });
+    } catch (e) {
+      const m = { not_granted: 'Claude wasn’t allowed to read photos here.', rate_limited: 'Claude is busy. Wait a minute, then try again.' };
+      say('st1', m[e && e.code] || 'Couldn’t read the recipe. Try a clearer, closer photo.', true);
+    } finally { $('read').disabled = !photos.length; }
+  };
+  const lines = a => Array.isArray(a) ? a.map(String).join('\n') : String(a || '');
+  function fill(r) {
+    $('title').value = r.title || ''; $('yields').value = r.yields || ''; $('note').value = r.note || '';
+    $('ings').value = lines(r.ingredients); $('tools').value = lines(r.tools); $('steps').value = lines(r.steps);
+    syncName();
+  }
+  const fileName = () => ($('title').value.trim() || 'untitled recipe').toLowerCase().replace(/[\\/:*?"<>|]+/g, '') + '.docx';
+  function syncName() { if (!$('fname').dataset.edited) $('fname').value = fileName(); }
+  $('title').oninput = syncName;
+  $('fname').oninput = () => { $('fname').dataset.edited = '1'; };
+
+  // ---------- Drive ----------
+  const sectionName = t => {
+    const s = t.replace(/^\s*(zz-|\d+\s*-\s*)/i, '').replace(/\(.*?\)/g, '').trim();
+    const small = /^(and|or|of|the|a|an|to|in|for|with)$/i;
+    return s.split(/\s+/).map((w, i) => i && small.test(w) ? w.toLowerCase() : w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+  };
+  function driveError(e) {
+    const c = e && e.code;
+    if (c === 'server_not_connected' || c === 'selection_required') return 'Google Drive isn’t connected. Check claude.ai Settings → Connectors.';
+    if (c === 'needs_reauth') return 'Reconnect Google Drive in claude.ai Settings → Connectors.';
+    if (c === 'not_in_manifest' || c === 'approval_required') return 'This page needs your OK to use Google Drive. Tap again and choose Allow.';
+    if (c === 'tool_error') return 'Google Drive said: ' + (e.message || 'the request failed');
+    return 'Couldn’t reach Google Drive. Try again in a moment.';
+  }
+  async function searchFolders(query) {
+    const mcp = await claude.use('mcp');
+    if (!mcp) throw { code: 'not_granted' };
+    const res = await mcp.callTool(DRIVE, 'search_files', { query, pageSize: 50, excludeContentSnippets: true });
+    const p = res.payload || {};
+    return (p.files || []).filter(f => !f.trashed).map(f => ({ id: f.id, title: f.title, add: f.capabilities ? f.capabilities.canAddChildren !== false : true }));
+  }
+  function showFolders(list) {
+    const box = $('folders'); box.textContent = '';
+    if (!list.length) { say('st3', 'No folders found.'); return; }
+    list.sort((a, b) => a.title.localeCompare(b.title)).forEach(f => {
+      const b = document.createElement('button'); b.textContent = f.title; b.setAttribute('aria-pressed', 'false');
+      if (!f.add) { b.disabled = true; b.title = 'You can’t add files to this folder'; }
+      b.onclick = () => {
+        box.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', 'false'));
+        b.setAttribute('aria-pressed', 'true'); folder = f;
+        $('footer').value = RECIPES && f.id === RECIPES.id && RECIPES.footer ? RECIPES.footer : sectionName(f.title);
+        $('save').disabled = false; say('st3', 'Saving to “' + f.title + '”.');
+      };
+      box.append(b);
+    });
+  }
+  $('loadF').onclick = async () => {
+    if (!COOKBOOK) { say('st3', 'No cookbook folder is set. Add its ID to config.js, or search for a folder below.', true); return; }
+    say('st3', 'Loading folders…');
+    try {
+      const list = await searchFolders(`parentId = '${COOKBOOK}' and mimeType = 'application/vnd.google-apps.folder'`);
+      showFolders([...(RECIPES ? [RECIPES] : []), ...list.filter(f => !/^zz-/i.test(f.title))].map(f => ({ add: true, ...f })));
+      say('st3', 'Pick a folder.');
+    } catch (e) { say('st3', driveError(e), true); }
+  };
+  $('find').onclick = async () => {
+    const q = $('fq').value.trim().replace(/['\\]/g, '');
+    if (!q) return;
+    say('st3', 'Searching…');
+    try { showFolders(await searchFolders(`title contains '${q}' and mimeType = 'application/vnd.google-apps.folder'`)); if ($('folders').children.length) say('st3', 'Pick a folder.'); }
+    catch (e) { say('st3', driveError(e), true); }
+  };
+  $('fq').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('find').click(); } };
+
+  const split = id => $(id).value.split('\n').map(s => s.trim()).filter(Boolean);
+  $('save').onclick = async () => {
+    if (!folder) return;
+    if (!$('title').value.trim()) { say('st3', 'Add a title first.', true); return; }
+    $('save').disabled = true; say('st3', 'Building the document…');
+    try {
+      const b64 = await buildRecipeDocx({ title: $('title').value.trim(), yields: $('yields').value, note: $('note').value,
+        ingredients: split('ings'), tools: split('tools'), steps: split('steps'), footer: $('footer').value.trim() }, window.TEMPLATE_B64);
+      say('st3', 'Saving to Drive…');
+      const mcp = await claude.use('mcp');
+      if (!mcp) throw { code: 'not_granted' };
+      let name = $('fname').value.trim() || fileName(); if (!/\.docx$/i.test(name)) name += '.docx';
+      const res = await mcp.callTool(DRIVE, 'create_file', { title: name, parentId: folder.id, mimeType: DOCX, base64Content: b64, disableConversionToGoogleType: true });
+      const f = res.payload || {};
+      const s = $('st3'); s.classList.remove('bad'); s.textContent = 'Saved “' + name + '” to ' + folder.title + '. ';
+      if (f.id) { const a = document.createElement('a'); a.href = 'https://drive.google.com/file/d/' + encodeURIComponent(f.id) + '/view'; a.textContent = 'Open it in Drive'; s.append(a); }
+    } catch (e) {
+      say('st3', e && e.code ? driveError(e) + ' Check Drive before trying again, in case it saved.' : 'Couldn’t build the document: ' + (e && e.message || e), true);
+      $('save').disabled = false;
+    }
+  };
+  $('again').onclick = () => {
+    photos.forEach(p => URL.revokeObjectURL(p.url)); photos = []; drawThumbs();
+    ['title', 'yields', 'note', 'ings', 'tools', 'steps', 'fname'].forEach(id => { $(id).value = ''; });
+    delete $('fname').dataset.edited;
+    $('s2').classList.add('hide'); $('s3').classList.add('hide');
+    say('st1', 'A recipe that runs over several pages can take several photos.'); say('st3', folder ? 'Saving to “' + folder.title + '”.' : 'Pick a folder first.');
+    $('save').disabled = !folder; scrollTo({ top: 0 });
+  };
+}
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>

@@ -1,0 +1,47 @@
+# Recipe Scanner
+
+A phone-friendly app that turns a photo of any recipe into a formatted Word document and saves it to Google Drive.
+
+I built it to digitize handwritten and printed recipes into my family cookbook's standard format without retyping them.
+
+## What it does
+
+1. **Capture.** Take photos with the phone's camera (a live camera view, since file-picker `capture` is ignored in sandboxed frames) or choose existing pictures. Multi-page recipes are supported.
+2. **Read.** Claude vision reads the photos and returns the recipe as structured JSON: title, yield, note, ingredients, tools, and steps.
+3. **Review.** Every field is editable before saving, so a misread line is easy to fix. An ingredient line ending in ":" becomes a subheading.
+4. **Build.** The app fills a Word template in the browser (JSZip and DOM edits on `word/document.xml`), splitting ingredients into two columns and numbering steps with hanging indents.
+5. **Save.** It lists the cookbook's section folders from Google Drive, sets the page footer from the chosen section, and saves the `.docx` there through a Google Drive MCP connector.
+
+## What it demonstrates
+
+- Vision input and structured output: a prompt that asks for JSON in a fixed shape, then validates it before use
+- Human-in-the-loop review of AI output before anything is saved
+- Tool use through the Model Context Protocol (MCP): searching folders and creating files in Google Drive
+- Generating Office Open XML (`.docx`) files entirely in the browser
+- Handling device limits: live camera through `getUserMedia`, with a clear fallback when the camera isn't available
+
+## How it runs
+
+The app runs as a Claude artifact. It calls Claude through the claude.ai artifact runtime for vision, and reaches Google Drive through the user's connected Drive connector. Opened directly in a browser, it can't read photos or save files.
+
+## Setup
+
+1. Copy `config.example.js` to `config.js`.
+2. Fill in your own Google Drive folder IDs. (`config.js` is not committed.)
+
+## Files
+
+| File | Purpose |
+|---|---|
+| `index.html` | The app: photo capture, Claude vision prompt, review form, and Drive folder picker |
+| `builder.js` | Fills the Word template from a recipe object and returns the `.docx` |
+| `template.js` | The cookbook Word template, embedded as base64 (placeholder text only) |
+| `camera.js` | Live camera capture with `getUserMedia` |
+| `config.example.js` | Sample settings for your Drive folders |
+
+## Built with
+
+- HTML, CSS, and JavaScript (no frameworks)
+- JSZip 3.10.1
+- Claude (vision and structured output) and the Google Drive MCP connector, via the claude.ai artifact runtime
+- Claude Code
