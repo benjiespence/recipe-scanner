@@ -65,8 +65,13 @@ textarea{resize:vertical}
     <label for="title">Title</label><input type="text" id="title">
     <label for="yields">Yields <small>shown as “(Yields …)”</small></label><input type="text" id="yields">
     <label for="note">Note <small>source, serving ideas</small></label><textarea id="note" rows="2"></textarea>
-    <label for="ings">Ingredients <small>one per line; end a line with a colon to make it a subheading</small></label><textarea id="ings" rows="10"></textarea>
+    <label for="ings">Ingredients <small>one per line; end a line with a colon to make it a subheading. Amounts in [[double brackets]] were converted by the app and print in red.</small></label><textarea id="ings" rows="10"></textarea>
     <label for="tools">Tools <small>one per line</small></label><textarea id="tools" rows="3"></textarea>
+    <div id="methodBox" class="hide">
+      <p class="status">This cocktail has no instructions. How is it made? Pick one to fill in standard steps, then edit them as needed.</p>
+      <div class="folders" id="methods"></div>
+      <p class="status" id="methodSt"></p>
+    </div>
     <label for="steps">Instructions <small>one step per line</small></label><textarea id="steps" rows="10"></textarea>
   </section>
 
@@ -86,6 +91,7 @@ textarea{resize:vertical}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="config.js"></script>
 <script src="template.js"></script>
+<script src="units.js"></script>
 <script src="builder.js"></script>
 <script src="camera.js"></script>
 <script src="crop.js"></script>
@@ -153,14 +159,25 @@ textarea{resize:vertical}
 
   // ---------- reading ----------
   const PROMPT = `You are transcribing a recipe from the attached photo(s) into a family cookbook format.
-Read every photo; together they hold one recipe. Copy quantities, temperatures and times exactly. Never invent or guess ingredients or amounts; if something is unreadable, write [unclear].
+Read every photo; together they hold one recipe. Copy quantities, temperatures and times exactly. Never invent or guess ingredients or amounts (the only estimate allowed is the "grams" field below); if something is unreadable, write [unclear].
 Return JSON only, with these keys:
 - "title": the recipe name in Title Case.
 - "yields": servings or amount, e.g. "4-6 servings" or "2 loaves"; "" if not given.
 - "note": one or two short sentences of source or serving notes found on the recipe (e.g. "Taken from Grandma's card."); "" if none.
-- "ingredients": array of strings, one ingredient per string, written like "2 tbsp. unsalted butter", "1/3 c. honey", "6 cooking apples (e.g. Fuji, McIntosh)". Use these abbreviations: tsp., tbsp., c., oz., lb., qt., pt., pkg. Metric stays metric ("2g", "475 ml"). If the recipe groups ingredients (e.g. "For the crust"), put a string for the group name ending in a colon, like "Crust:", before its items.
+- "ingredients": array of objects, one per ingredient, in recipe order. If the recipe groups ingredients (e.g. "For the crust"), add {"group": "Crust"} before that group's items. Each ingredient is:
+  {"qty": the imperial or count quantity exactly as written, e.g. "3/4", "1 1/2", "2-3", "6"; "" if none,
+   "unit": its unit, using tsp., tbsp., c., oz., fl. oz., lb., pt., qt., or a count word like "sticks", "pods", "cloves", "can"; "" if none,
+   "metricQty": the metric quantity if the recipe itself gives one, e.g. "50"; "" if not,
+   "metricUnit": "g", "kg", "ml", or "L" to go with metricQty; "" if not,
+   "item": the ingredient and any prep, e.g. "fresh lime juice", "unsalted butter, softened", "cooking apples (e.g. Fuji, McIntosh)",
+   "liquid": true if it is a liquid measured by volume (juice, water, milk, spirits, syrup, oil, bitters), false otherwise,
+   "grams": your best estimate of the total weight in grams ONLY when the amount is a count or package (3 cinnamon sticks, 6 cardamom pods, zest of 4 lemons, 1 (14 oz.) can) or a dry or solid ingredient measured in c., pt., or qt. (2 c. flour); otherwise null. Leave null for eggs, and for "to taste", "a pinch", or anything you can't sensibly weigh,
+   "about": when grams is set for a count, the original count as a short phrase, e.g. "about 3 sticks", "zest of 4 lemons", "1 can"; otherwise "",
+   "garnish": true if the item is used only as a garnish (for example "lime wheel, for garnish", or a peel, cherry, or sprig placed on the finished drink); false otherwise. For a garnish, leave grams null}
+  Do not convert units yourself; the app does the math.
 - "tools": array of equipment named in the recipe or plainly required by its steps (e.g. "9x13 baking dish", "Oven safe sauté pan"); [] if none.
-- "steps": array of instructions, one short action per string, imperative voice, no numbers. Split long paragraphs into separate steps. Write temperatures like "425° F".`;
+- "cocktail": true if this is a cocktail or other mixed drink, false otherwise.
+- "steps": array of instructions; [] if the recipe gives none (do not make any up), one short action per string, imperative voice, no numbers. Split long paragraphs into separate steps. Keep temperatures as written on the recipe, formatted like "425°F".`;
 
   $('read').onclick = async () => {
     const sample = await claude.use('sample');
@@ -182,8 +199,53 @@ Return JSON only, with these keys:
   const lines = a => Array.isArray(a) ? a.map(String).join('\n') : String(a || '');
   function fill(r) {
     $('title').value = r.title || ''; $('yields').value = r.yields || ''; $('note').value = r.note || '';
-    $('ings').value = lines(r.ingredients); $('tools').value = lines(r.tools); $('steps').value = lines(r.steps);
+    const U = window.RecipeUnits;
+    $('ings').value = lines((r.ingredients || []).map(U.formatIngredient)); $('tools').value = lines(r.tools);
+    $('steps').value = lines((r.steps || []).map(U.fixTemps)); $('note').value = U.fixTemps($('note').value);
+    showMethods(!!r.cocktail && !$('steps').value.trim());
     syncName();
+  }
+  // ---------- standard cocktail methods ----------
+  // The list comes from the Cocktail Methods Google Doc (CFG.methodsDocId), read fresh each time.
+  // This built-in copy is used only if the Doc can't be reached.
+  const G = '{garnish}';
+  const BUILT_IN = [
+    { name: 'Shaken', steps: ['Add all ingredients to a shaker tin.', 'Fill with ice and shake hard for 10 to 15 seconds.', 'Double strain into a chilled glass, or over fresh ice.', G, 'Serve.'] },
+    { name: 'Stirred', steps: ['Add all ingredients to a mixing glass.', 'Fill with ice and stir for 20 to 30 seconds, until well chilled.', 'Strain into a chilled glass, or over a large ice cube.', G, 'Serve.'] },
+    { name: 'Built', steps: ['Fill the serving glass with ice.', 'Add all ingredients.', 'Stir briefly to combine.', G, 'Serve.'] },
+    { name: 'Highball', steps: ['Fill a highball glass with ice.', 'Add the spirit and any syrups, juices, or bitters.', 'Top with the carbonated mixer.', 'Stir gently once to combine.', G, 'Serve.'] },
+    { name: 'Blended', steps: ['Add all ingredients and the ice to a blender.', 'Blend until smooth.', 'Pour into a chilled glass.', G, 'Serve.'] },
+    { name: 'Swizzled', steps: ['Add all ingredients to the glass.', 'Fill with crushed ice.', 'Swizzle until the outside of the glass frosts.', 'Top with more crushed ice.', G, 'Serve.'] }
+  ];
+  async function loadMethods() {
+    if (!CFG.methodsDocId) return { list: BUILT_IN, from: 'built-in' };
+    try {
+      const mcp = await claude.use('mcp');
+      if (!mcp) throw { code: 'not_granted' };
+      const res = await mcp.callTool(DRIVE, 'read_file_content', { fileId: CFG.methodsDocId });
+      const list = window.RecipeUnits.parseMethods((res.payload || {}).fileContent);
+      if (!list.length) throw new Error('empty');
+      return { list, from: 'doc' };
+    } catch (e) { return { list: BUILT_IN, from: 'built-in', err: e }; }
+  }
+  let methodsTicket = 0;
+  async function showMethods(on) {
+    const box = $('methods'), ticket = ++methodsTicket; box.textContent = '';
+    $('methodBox').classList.toggle('hide', !on);
+    if (!on) return;
+    say('methodSt', 'Loading methods…');
+    const { list, from, err } = await loadMethods();
+    if (ticket !== methodsTicket) return;   // a newer request replaced this one
+    say('methodSt', from === 'doc' ? '' : (err ? 'Couldn’t read the Cocktail Methods doc, so these are the built-in steps. ' + (err.code ? driveError(err) : '') : ''), from !== 'doc' && !!err);
+    [...list, { name: 'Leave blank', steps: [] }].forEach(m => {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = m.name; b.setAttribute('aria-pressed', 'false');
+      b.onclick = () => {
+        box.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', 'false'));
+        b.setAttribute('aria-pressed', 'true');
+        $('steps').value = window.RecipeUnits.methodSteps(m.steps, split('ings')).join('\n');
+      };
+      box.append(b);
+    });
   }
   const fileName = () => ($('title').value.trim() || 'untitled recipe').toLowerCase().replace(/[\\/:*?"<>|]+/g, '') + '.docx';
   function syncName() { if (!$('fname').dataset.edited) $('fname').value = fileName(); }
@@ -251,7 +313,7 @@ Return JSON only, with these keys:
     $('save').disabled = true; say('st3', 'Building the document…');
     try {
       const b64 = await buildRecipeDocx({ title: $('title').value.trim(), yields: $('yields').value, note: $('note').value,
-        ingredients: split('ings'), tools: split('tools'), steps: split('steps'), footer: $('footer').value.trim() }, window.TEMPLATE_B64);
+        ingredients: split('ings'), tools: split('tools'), steps: split('steps').map(window.RecipeUnits.fixTemps), footer: $('footer').value.trim() }, window.TEMPLATE_B64);
       say('st3', 'Saving to Drive…');
       const mcp = await claude.use('mcp');
       if (!mcp) throw { code: 'not_granted' };
@@ -268,7 +330,7 @@ Return JSON only, with these keys:
   $('again').onclick = () => {
     photos.forEach(p => URL.revokeObjectURL(p.url)); photos = []; drawThumbs();
     ['title', 'yields', 'note', 'ings', 'tools', 'steps', 'fname'].forEach(id => { $(id).value = ''; });
-    delete $('fname').dataset.edited;
+    delete $('fname').dataset.edited; showMethods(false);
     $('s2').classList.add('hide'); $('s3').classList.add('hide');
     say('st1', 'A recipe that runs over several pages can take several photos. Tap Crop on a photo to leave out text that isn’t part of the recipe.'); say('st3', folder ? 'Saving to “' + folder.title + '”.' : 'Pick a folder first.');
     $('save').disabled = !folder; scrollTo({ top: 0 });

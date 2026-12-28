@@ -24,14 +24,40 @@
     const ref = anchor ? anchor.nextSibling : rPr.firstChild;
     ['b', 'bCs', 'i', 'iCs'].forEach(n => { const x = el(doc, n); x.setAttributeNS(NS, 'w:val', '1'); rPr.insertBefore(x, ref); });
   }
+  // rPr children must follow the schema order; color goes before these
+  const AFTER_COLOR = ['spacing', 'w', 'kern', 'position', 'sz', 'szCs', 'highlight', 'u', 'effect', 'bdr', 'shd',
+    'fitText', 'vertAlign', 'rtl', 'cs', 'em', 'lang', 'eastAsianLayout', 'specVanish', 'oMath'];
+  function setRed(doc, r) {
+    let rPr = kids(r, 'rPr')[0];
+    if (!rPr) { rPr = el(doc, 'rPr'); r.insertBefore(rPr, r.firstChild); }
+    kids(rPr, 'color').forEach(x => rPr.removeChild(x));
+    const c = el(doc, 'color'); c.setAttributeNS(NS, 'w:val', 'FF0000');
+    const ref = Array.from(rPr.childNodes).find(n => n.nodeType === 1 && AFTER_COLOR.includes(n.localName));
+    rPr.insertBefore(c, ref || null);
+  }
+  // "[[50g (1.7 oz.)]] cinnamon sticks" -> [{text:'50g (1.7 oz.)', red:true}, {text:' cinnamon sticks'}]
+  function splitRed(s) {
+    const out = []; const re = /\[\[([\s\S]*?)\]\]/g; let i = 0, m;
+    while ((m = re.exec(s))) { if (m.index > i) out.push({ text: s.slice(i, m.index) }); out.push({ text: m[1], red: true }); i = re.lastIndex; }
+    if (i < s.length || !out.length) out.push({ text: s.slice(i) });
+    return out;
+  }
   function para(doc, proto, parts, bi) {
     const p = proto.cloneNode(true);
     const runs = kids(p, 'r');
     let keep = runs.find(r => all(r, 't').length) || runs[0];
     runs.forEach(r => { if (r !== keep) p.removeChild(r); });
     if (!keep) { keep = el(doc, 'r'); p.appendChild(keep); }
-    setRunText(doc, keep, parts);
-    if (bi) setBoldItalic(doc, keep);
+    const segs = [];
+    parts.forEach(part => part === '\t' ? segs.push({ text: '\t' }) : segs.push(...splitRed(part)));
+    segs.forEach(s => {
+      const r = keep.cloneNode(true);
+      setRunText(doc, r, [s.text]);
+      if (bi) setBoldItalic(doc, r);
+      if (s.red) setRed(doc, r);
+      p.insertBefore(r, keep);
+    });
+    p.removeChild(keep);
     return p;
   }
   function stepPara(doc, proto, n, text) {

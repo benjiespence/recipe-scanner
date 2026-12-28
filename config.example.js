@@ -4,5 +4,7 @@ window.SCANNER_CONFIG = {
   // Parent folder whose subfolders are the cookbook sections (each becomes a save button).
   cookbookFolderId: 'YOUR_COOKBOOK_FOLDER_ID',
   // Optional extra folder shown first, with its own footer text. Use null to leave it out.
-  extraFolder: { id: 'YOUR_FOLDER_ID', title: 'My Recipes', footer: 'Recipes' }
+  extraFolder: { id: 'YOUR_FOLDER_ID', title: 'My Recipes', footer: 'Recipes' },
+  // Optional Google Doc of cocktail methods and their standard steps (see README). Use '' for the built-in list.
+  methodsDocId: 'YOUR_METHODS_DOC_ID'
 };
