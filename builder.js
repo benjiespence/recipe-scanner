@@ -97,6 +97,24 @@
   }
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
+  // Keeps what Claude first read (before any edits) inside the .docx as a custom XML part,
+  // so later edits can be compared with the original reading. Word keeps these parts when saving.
+  const SCAN_NS = 'urn:recipe-scanner:scan';
+  async function addScanPart(zip, scan) {
+    let n = 1;
+    while (zip.file('customXML/item' + n + '.xml') || zip.file('customXml/item' + n + '.xml')) n++;
+    const uuid = (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => (Math.random() * 16 | 0).toString(16))).toUpperCase();
+    const head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+    zip.file('customXML/item' + n + '.xml', head + '<scan xmlns="' + SCAN_NS + '">' + esc(JSON.stringify(scan)) + '</scan>');
+    zip.file('customXML/itemProps' + n + '.xml', head + '<ds:datastoreItem ds:itemID="{' + uuid + '}" xmlns:ds="http://schemas.openxmlformats.org/officeDocument/2006/customXml"><ds:schemaRefs><ds:schemaRef ds:uri="' + SCAN_NS + '"/></ds:schemaRefs></ds:datastoreItem>');
+    zip.file('customXML/_rels/item' + n + '.xml.rels', head + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXmlProps" Target="itemProps' + n + '.xml"/></Relationships>');
+    const ct = await zip.file('[Content_Types].xml').async('string');
+    zip.file('[Content_Types].xml', ct.replace('</Types>', '<Override ContentType="application/vnd.openxmlformats-officedocument.customXmlProperties+xml" PartName="/customXML/itemProps' + n + '.xml"/></Types>'));
+    const relPath = 'word/_rels/document.xml.rels';
+    const rels = await zip.file(relPath).async('string');
+    zip.file(relPath, rels.replace('</Relationships>', '<Relationship Id="rIdScan' + n + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXml" Target="../customXML/item' + n + '.xml"/></Relationships>'));
+  }
+
   function firstRowOnly(tbl) { kids(tbl, "tr").slice(1).forEach(tr => tbl.removeChild(tr)); return tbl; }
 
   async function buildRecipeDocx(recipe, templateB64) {
@@ -144,6 +162,7 @@
     let out = new XMLSerializer().serializeToString(doc);
     if (!out.startsWith('<?xml')) out = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' + out;
     zip.file('word/document.xml', out);
+    if (recipe.scan) await addScanPart(zip, recipe.scan);
     const footer = await zip.file('word/footer1.xml').async('string');
     zip.file('word/footer1.xml', footer.replace('>Section Title<', '>' + esc(recipe.footer || '') + '<'));
     return zip.generateAsync({ type: 'base64', compression: 'DEFLATE',

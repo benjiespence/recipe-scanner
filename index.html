@@ -105,6 +105,7 @@ textarea{resize:vertical}
   const $ = id => document.getElementById(id);
   let photos = [];          // {blob,url,orig,rect}: orig is the uncropped photo, rect the crop
   let folder = null;        // {id,title}
+  let scanned = null;       // the text Claude read, before any edits; saved inside the .docx
 
   const say = (id, text, bad) => { const s = $(id); s.textContent = text; s.classList.toggle('bad', !!bad); };
 
@@ -166,7 +167,7 @@ Return JSON only, with these keys:
 - "note": one or two short sentences of source or serving notes found on the recipe (e.g. "Taken from Grandma's card."); "" if none.
 - "ingredients": array of objects, one per ingredient, in recipe order. If the recipe groups ingredients (e.g. "For the crust"), add {"group": "Crust"} before that group's items. Each ingredient is:
   {"qty": the imperial or count quantity exactly as written, e.g. "3/4", "1 1/2", "2-3", "6"; "" if none,
-   "unit": its unit, using tsp., tbsp., c., oz., fl. oz., lb., pt., qt., or a count word like "sticks", "pods", "cloves", "can"; "" if none,
+   "unit": its unit, using tsp, tbsp, c, oz, fl oz, lb, pt, qt (no periods), or a count word like "sticks", "pods", "cloves", "can"; "" if none,
    "metricQty": the metric quantity if the recipe itself gives one, e.g. "50"; "" if not,
    "metricUnit": "g", "kg", "ml", or "L" to go with metricQty; "" if not,
    "item": the ingredient and any prep, e.g. "fresh lime juice", "unsalted butter, softened", "cooking apples (e.g. Fuji, McIntosh)",
@@ -186,7 +187,9 @@ Return JSON only, with these keys:
     if (!lim.images) { say('st1', 'This view can’t send photos to Claude. Open the page in claude.ai.', true); return; }
     $('read').disabled = true; say('st1', 'Reading the recipe… this takes about half a minute.');
     try {
-      const r = await sample.json(PROMPT, { images: photos.map(p => p.blob), modelTier: 'default' });
+      const notes = await loadNotes();
+      const extra = notes ? '\n\nNotes learned from this cook’s past corrections of your readings. Use them to read the handwriting and to word things. Keep the JSON format above, and still leave the unit math to the app:\n' + notes : '';
+      const r = await sample.json(PROMPT + extra, { images: photos.map(p => p.blob), modelTier: 'default' });
       fill(r || {});
       say('st1', 'Done. Check the text below, then save.');
       $('s2').classList.remove('hide'); $('s3').classList.remove('hide');
@@ -204,6 +207,19 @@ Return JSON only, with these keys:
     $('steps').value = lines((r.steps || []).map(U.fixTemps)); $('note').value = U.fixTemps($('note').value);
     showMethods(!!r.cocktail && !$('steps').value.trim());
     syncName();
+    scanned = { read: new Date().toISOString(), raw: r, title: $('title').value, yields: $('yields').value, note: $('note').value,
+      ingredients: split('ings'), tools: split('tools'), steps: split('steps') };
+  }
+  // Handwriting and style notes (CFG.notesDocId), read fresh before each scan. Lines starting with # are left out.
+  async function loadNotes() {
+    if (!CFG.notesDocId) return '';
+    try {
+      const mcp = await claude.use('mcp');
+      if (!mcp) return '';
+      const res = await mcp.callTool(DRIVE, 'read_file_content', { fileId: CFG.notesDocId });
+      return String((res.payload || {}).fileContent || '').split(/\r?\n/).map(l => l.replace(/\\(.)/g, '$1').trim())
+        .filter(l => l && !l.startsWith('#')).join('\n').slice(0, 8000);
+    } catch (e) { return ''; }
   }
   // ---------- standard cocktail methods ----------
   // The list comes from the Cocktail Methods Google Doc (CFG.methodsDocId), read fresh each time.
@@ -313,7 +329,7 @@ Return JSON only, with these keys:
     $('save').disabled = true; say('st3', 'Building the document…');
     try {
       const b64 = await buildRecipeDocx({ title: $('title').value.trim(), yields: $('yields').value, note: $('note').value,
-        ingredients: split('ings'), tools: split('tools'), steps: split('steps').map(window.RecipeUnits.fixTemps), footer: $('footer').value.trim() }, window.TEMPLATE_B64);
+        ingredients: split('ings'), tools: split('tools'), steps: split('steps').map(window.RecipeUnits.fixTemps), footer: $('footer').value.trim(), scan: scanned }, window.TEMPLATE_B64);
       say('st3', 'Saving to Drive…');
       const mcp = await claude.use('mcp');
       if (!mcp) throw { code: 'not_granted' };
@@ -330,7 +346,7 @@ Return JSON only, with these keys:
   $('again').onclick = () => {
     photos.forEach(p => URL.revokeObjectURL(p.url)); photos = []; drawThumbs();
     ['title', 'yields', 'note', 'ings', 'tools', 'steps', 'fname'].forEach(id => { $(id).value = ''; });
-    delete $('fname').dataset.edited; showMethods(false);
+    delete $('fname').dataset.edited; showMethods(false); scanned = null;
     $('s2').classList.add('hide'); $('s3').classList.add('hide');
     say('st1', 'A recipe that runs over several pages can take several photos. Tap Crop on a photo to leave out text that isn’t part of the recipe.'); say('st3', folder ? 'Saving to “' + folder.title + '”.' : 'Pick a folder first.');
     $('save').disabled = !folder; scrollTo({ top: 0 });

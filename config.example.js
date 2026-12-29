@@ -6,5 +6,7 @@ window.SCANNER_CONFIG = {
   // Optional extra folder shown first, with its own footer text. Use null to leave it out.
   extraFolder: { id: 'YOUR_FOLDER_ID', title: 'My Recipes', footer: 'Recipes' },
   // Optional Google Doc of cocktail methods and their standard steps (see README). Use '' for the built-in list.
-  methodsDocId: 'YOUR_METHODS_DOC_ID'
+  methodsDocId: 'YOUR_METHODS_DOC_ID',
+  // Optional Google Doc of handwriting corrections and style notes, sent to Claude with every scan. Use '' to skip.
+  notesDocId: 'YOUR_NOTES_DOC_ID'
 };

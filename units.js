@@ -40,7 +40,8 @@
   const fmtOz = n => trim0(n.toFixed(n < 0.1 ? 2 : 1));
   const range = (q, f) => q.map(f).join('–');
 
-  const imperialText = (qty, unit) => [String(qty || '').trim(), String(unit || '').trim()].filter(Boolean).join(' ');
+  // Abbreviations are written without periods (oz, c, tsp, tbsp, lb).
+  const imperialText = (qty, unit) => [String(qty || '').trim(), String(unit || '').trim().replace(/\.(?=\s|$)/g, '')].filter(Boolean).join(' ');
   const join = (...a) => a.filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
 
   // ing = {qty, unit, metricQty, metricUnit, item, liquid, grams, about, garnish}
@@ -64,7 +65,7 @@
         : mu === 'l' ? range(mq, n => trim0(n)) + ' L' : range(mq, fmtMl) + ' ml';
       if (orig) return join(mText, '(' + orig + ')', item);                 // both given: all black
       const toOz = mu === 'g' ? n => n / G.oz : mu === 'kg' ? n => n * 1000 / G.oz : mu === 'l' ? n => n * 1000 / ML.floz : n => n / ML.floz;
-      return join(mText, '[[(' + range(mq, n => fmtOz(toOz(n))) + ' oz.)]]', item);
+      return join(mText, '[[(' + range(mq, n => fmtOz(toOz(n))) + ' oz)]]', item);
     }
     // imperial weight
     if (q && (u === 'lb' || (u === 'oz' && !ing.liquid))) {
@@ -72,7 +73,7 @@
     }
     // dry goods by the cup: use Claude's weight estimate
     if (q && (u === 'c' || u === 'pt' || u === 'qt' || u === 'gal') && !ing.liquid && grams) {
-      return join('[[' + fmtG(grams) + 'g (' + fmtOz(grams / G.oz) + ' oz.)]]', item, '(' + orig + ')');
+      return join('[[' + fmtG(grams) + 'g (' + fmtOz(grams / G.oz) + ' oz)]]', item);
     }
     // spoons and fluid ounces keep the original measure in parentheses
     if (q && (u === 'tsp' || u === 'tbsp' || u === 'floz' || u === 'oz')) {
@@ -81,11 +82,11 @@
     // cups, pints, quarts of liquid
     if (q && ML[u]) {
       const ml = q.map(n => n * ML[u]);
-      return join('[[' + ml.map(fmtMl).join('–') + ' ml (' + ml.map(n => fmtOz(n / ML.floz)).join('–') + ' oz.)]]', item, '(' + orig + ')');
+      return join('[[' + ml.map(fmtMl).join('–') + ' ml (' + ml.map(n => fmtOz(n / ML.floz)).join('–') + ' oz)]]', item);
     }
     // counts, packages, zest of a lemon: estimated weight, original count after
     if (grams) {
-      return join('[[' + fmtG(grams) + 'g (' + fmtOz(grams / G.oz) + ' oz.)]]', item, '(' + (about || 'about ' + orig) + ')');
+      return join('[[' + fmtG(grams) + 'g (' + fmtOz(grams / G.oz) + ' oz)]]', item, '(' + (about || 'about ' + orig) + ')');
     }
     return join(orig, item);
   }
